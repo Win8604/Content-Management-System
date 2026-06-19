@@ -1,0 +1,209 @@
+```yaml
+version: "3.9"
+
+services:
+
+  ####################################################
+  # NEXTJS APPLICATION
+  ####################################################
+
+  app:
+    container_name: cms_app
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    ports:
+      - "3000:3000"
+
+    env_file:
+      - .env.production
+
+    environment:
+      NODE_ENV: production
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+      redis:
+        condition: service_started
+
+      elasticsearch:
+        condition: service_started
+
+    volumes:
+      - ./logs:/app/logs
+
+    networks:
+      - frontend_network
+      - backend_network
+
+  ####################################################
+  # MYSQL
+  ####################################################
+
+  mysql:
+    image: mysql:8.4
+
+    container_name: cms_mysql
+
+    restart: unless-stopped
+
+    command:
+      --default-authentication-plugin=mysql_native_password
+
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: cms_db
+      MYSQL_USER: cms_user
+      MYSQL_PASSWORD: cms_password
+
+    ports:
+      - "3306:3306"
+
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d
+
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mysqladmin",
+          "ping",
+          "-h",
+          "localhost"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      - backend_network
+
+  ####################################################
+  # REDIS
+  ####################################################
+
+  redis:
+    image: redis:7-alpine
+
+    container_name: cms_redis
+
+    restart: unless-stopped
+
+    ports:
+      - "6379:6379"
+
+    command: redis-server --appendonly yes
+
+    volumes:
+      - redis_data:/data
+
+    networks:
+      - backend_network
+
+  ####################################################
+  # ELASTICSEARCH
+  ####################################################
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.14.0
+
+    container_name: cms_elasticsearch
+
+    restart: unless-stopped
+
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+
+    networks:
+      - backend_network
+
+  ####################################################
+  # NGINX
+  ####################################################
+
+  nginx:
+    image: nginx:latest
+
+    container_name: cms_nginx
+
+    restart: unless-stopped
+
+    depends_on:
+      - app
+
+    ports:
+      - "80:80"
+      - "443:443"
+
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./docker/nginx/ssl:/etc/nginx/ssl
+
+    networks:
+      - frontend_network
+
+  ####################################################
+  # PHPMYADMIN
+  ####################################################
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+
+    container_name: cms_phpmyadmin
+
+    restart: unless-stopped
+
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+
+    ports:
+      - "8080:80"
+
+    depends_on:
+      - mysql
+
+    networks:
+      - backend_network
+
+####################################################
+# NETWORKS
+####################################################
+
+networks:
+
+  frontend_network:
+    driver: bridge
+
+  backend_network:
+    driver: bridge
+
+####################################################
+# VOLUMES
+####################################################
+
+volumes:
+
+  mysql_data:
+
+  redis_data:
+
+  elasticsearch_data:
+```

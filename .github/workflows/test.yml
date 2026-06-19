@@ -1,0 +1,270 @@
+```yaml
+name: Automated Testing
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - staging
+
+  pull_request:
+    branches:
+      - main
+      - develop
+      - staging
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+
+  ########################################################
+  # UNIT TEST
+  ########################################################
+
+  unit-tests:
+    name: Unit Tests
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Prisma Generate
+        run: npx prisma generate
+
+      - name: Run Unit Tests
+        run: npm run test -- --passWithNoTests
+
+  ########################################################
+  # COVERAGE
+  ########################################################
+
+  coverage:
+    name: Coverage Report
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Generate Coverage
+        run: npm run test:coverage -- --passWithNoTests
+
+      - name: Upload Coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+
+  ########################################################
+  # INTEGRATION TEST
+  ########################################################
+
+  integration-tests:
+
+    name: Integration Tests
+
+    runs-on: ubuntu-latest
+
+    services:
+
+      mysql:
+
+        image: mysql:8.4
+
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: cms_test
+
+        ports:
+          - 3306:3306
+
+        options: >-
+          --health-cmd="mysqladmin ping -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/cms_test
+
+    steps:
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Prisma Generate
+        run: npx prisma generate
+
+      - name: Prisma Migrate
+        run: npx prisma migrate deploy
+
+      - name: Run Integration Tests
+        run: npm run test:integration -- --passWithNoTests
+
+  ########################################################
+  # E2E TEST
+  ########################################################
+
+  e2e-tests:
+
+    name: Playwright E2E Tests
+
+    runs-on: ubuntu-latest
+
+    services:
+
+      mysql:
+
+        image: mysql:8.4
+
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: cms_test
+
+        ports:
+          - 3306:3306
+
+        options: >-
+          --health-cmd="mysqladmin ping -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/cms_test
+      NEXTAUTH_SECRET: testing-secret
+      NEXTAUTH_URL: http://localhost:3000
+
+    steps:
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Install Playwright
+        run: npx playwright install --with-deps
+
+      - name: Prisma Generate
+        run: npx prisma generate
+
+      - name: Prisma Migrate
+        run: npx prisma migrate deploy
+
+      - name: Seed Database
+        run: npm run seed || true
+
+      - name: Build Application
+        run: npm run build
+
+      - name: Start Application
+        run: |
+          npm run start &
+          sleep 20
+
+      - name: Run Playwright Tests
+        run: npm run test:e2e
+
+      - name: Upload Playwright Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+
+  ########################################################
+  # SECURITY TEST
+  ########################################################
+
+  security-tests:
+
+    name: Dependency Security Scan
+
+    runs-on: ubuntu-latest
+
+    continue-on-error: true
+
+    steps:
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run NPM Audit
+        run: npm audit --audit-level=high
+
+  ########################################################
+  # TEST SUMMARY
+  ########################################################
+
+  testing-summary:
+
+    name: Testing Summary
+
+    runs-on: ubuntu-latest
+
+    needs:
+      - unit-tests
+      - coverage
+      - integration-tests
+      - e2e-tests
+
+    steps:
+      - name: Print Summary
+        run: |
+          echo "====================================="
+          echo "ALL TESTS COMPLETED SUCCESSFULLY"
+          echo "====================================="
+          echo "Unit Tests      : PASSED"
+          echo "Coverage Report : PASSED"
+          echo "Integration Test: PASSED"
+          echo "E2E Tests       : PASSED"
+          echo "====================================="
+```

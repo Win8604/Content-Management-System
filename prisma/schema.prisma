@@ -1,0 +1,350 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+/* =========================
+   ENUMS
+========================= */
+
+enum UserStatus {
+  active
+  inactive
+  blocked
+}
+
+enum PostStatus {
+  draft
+  pending
+  published
+  archived
+}
+
+enum CategoryStatus {
+  active
+  inactive
+}
+
+enum CommentStatus {
+  pending
+  approved
+  rejected
+}
+
+enum BannerStatus {
+  active
+  inactive
+}
+
+enum MediaType {
+  image
+  video
+  document
+  other
+}
+
+enum MenuStatus {
+  active
+  inactive
+}
+
+/* =========================
+   ROLE SYSTEM
+========================= */
+
+model Role {
+  id          BigInt   @id @default(autoincrement())
+  name        String   @unique @db.VarChar(100)
+  description String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @unique @db.VarChar(150)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       BigInt @map("role_id")
+  permissionId BigInt @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+/* =========================
+   USERS
+========================= */
+
+model User {
+  id        BigInt    @id @default(autoincrement())
+  name      String    @db.VarChar(255)
+  email     String    @unique @db.VarChar(255)
+  password  String    @db.VarChar(255)
+  avatar    String?   @db.VarChar(500)
+  phone     String?   @db.VarChar(50)
+  status    UserStatus @default(active)
+
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  roles           UserRole[]
+  posts           Post[]
+  comments        Comment[]
+  media           Media[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+  sessions        UserSession[]
+
+  @@map("users")
+}
+
+model UserRole {
+  userId BigInt @map("user_id")
+  roleId BigInt @map("role_id")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model UserSession {
+  id           BigInt   @id @default(autoincrement())
+  userId       BigInt? @map("user_id")
+  sessionToken String   @db.VarChar(500) @map("session_token")
+  ipAddress    String?  @db.VarChar(100) @map("ip_address")
+  userAgent    String?  @db.Text @map("user_agent")
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sessionToken])
+  @@map("user_sessions")
+}
+
+model PasswordReset {
+  id        BigInt   @id @default(autoincrement())
+  email     String   @db.VarChar(255)
+  token     String   @db.VarChar(255)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([token])
+  @@map("password_resets")
+}
+
+/* =========================
+   CONTENT
+========================= */
+
+model Category {
+  id          BigInt         @id @default(autoincrement())
+  parentId    BigInt?        @map("parent_id")
+  name        String         @db.VarChar(255)
+  slug        String         @unique
+  description String?        @db.Text
+  status      CategoryStatus @default(active)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  parent Category?  @relation("CategoryParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryParent")
+  posts   Post[]
+
+  @@map("categories")
+}
+
+model Post {
+  id             BigInt     @id @default(autoincrement())
+  categoryId     BigInt?    @map("category_id")
+  authorId       BigInt?    @map("author_id")
+  title          String     @db.VarChar(500)
+  slug           String     @unique
+  summary        String?    @db.Text
+  content        String?    @db.LongText
+  thumbnail      String?    @db.VarChar(1000)
+  seoTitle       String?    @db.VarChar(255) @map("seo_title")
+  seoDescription String?    @db.Text @map("seo_description")
+  seoKeywords    String?    @db.Text @map("seo_keywords")
+  status         PostStatus @default(draft)
+  viewCount      BigInt     @default(0) @map("view_count")
+  publishedAt    DateTime?  @map("published_at")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  author   User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  tags     PostTag[]
+  comments Comment[]
+
+  @@index([categoryId])
+  @@index([authorId])
+  @@index([status])
+  @@map("posts")
+}
+
+model Tag {
+  id        BigInt  @id @default(autoincrement())
+  name      String  @db.VarChar(255)
+  slug      String  @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  posts PostTag[]
+
+  @@map("tags")
+}
+
+model PostTag {
+  postId BigInt @map("post_id")
+  tagId  BigInt @map("tag_id")
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([postId, tagId])
+  @@map("post_tags")
+}
+
+/* =========================
+   COMMENTS
+========================= */
+
+model Comment {
+  id        BigInt         @id @default(autoincrement())
+  postId    BigInt?        @map("post_id")
+  userId    BigInt?        @map("user_id")
+  parentId  BigInt?        @map("parent_id")
+  content   String         @db.Text
+  status    CommentStatus  @default(pending)
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  post    Post?     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user    User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  parent  Comment?  @relation("CommentParent", fields: [parentId], references: [id], onDelete: Cascade)
+  replies Comment[] @relation("CommentParent")
+
+  @@index([postId])
+  @@map("comments")
+}
+
+/* =========================
+   MEDIA
+========================= */
+
+model Media {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt? @map("user_id")
+  fileName  String   @db.VarChar(500) @map("file_name")
+  fileUrl   String   @db.VarChar(1000) @map("file_url")
+  fileType  String?  @db.VarChar(100) @map("file_type")
+  mimeType  String?  @db.VarChar(255) @map("mime_type")
+  fileSize  BigInt?  @map("file_size")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("media")
+}
+
+/* =========================
+   WEBSITE MANAGEMENT
+========================= */
+
+model Menu {
+  id        BigInt      @id @default(autoincrement())
+  parentId  BigInt?     @map("parent_id")
+  title     String      @db.VarChar(255)
+  url       String?     @db.VarChar(500)
+  sortOrder Int         @default(0) @map("sort_order")
+  status    MenuStatus  @default(active)
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  parent   Menu?   @relation("MenuParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children Menu[]  @relation("MenuParent")
+
+  @@map("menus")
+}
+
+model Banner {
+  id        BigInt        @id @default(autoincrement())
+  title     String        @db.VarChar(255)
+  imageUrl  String?       @db.VarChar(1000) @map("image_url")
+  linkUrl   String?       @db.VarChar(1000) @map("link_url")
+  sortOrder Int           @default(0) @map("sort_order")
+  status    BannerStatus  @default(active)
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  @@map("banners")
+}
+
+model Setting {
+  id           BigInt   @id @default(autoincrement())
+  settingKey   String   @unique @db.VarChar(255) @map("setting_key")
+  settingValue String?  @db.LongText @map("setting_value")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+/* =========================
+   ENTERPRISE
+========================= */
+
+model Notification {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt?  @map("user_id")
+  title     String   @db.VarChar(255)
+  message   String?  @db.Text
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt?  @map("user_id")
+  action     String?  @db.VarChar(255)
+  moduleName String?  @db.VarChar(255) @map("module_name")
+  oldData    Json?    @map("old_data")
+  newData    Json?    @map("new_data")
+  ipAddress  String?  @db.VarChar(100) @map("ip_address")
+  userAgent  String?  @db.Text @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@map("audit_logs")
+}
